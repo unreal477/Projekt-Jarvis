@@ -3,7 +3,7 @@ using OrdnerLib;
 
 while (true)
 {
-    Console.Write("Welchen Ordnernamen moechten Sie anlegen ( oder 'exit' zum beenden)?");
+    Console.Write("Welchen Ordnernamen moechtest du anlegen ( oder 'exit' zum beenden)?");
     string? eingabe = Console.ReadLine()?.Trim();
 
     if (string.IsNullOrWhiteSpace(eingabe))
