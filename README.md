@@ -9,3 +9,4 @@ Eine Jarvis-KI, die deinen PC oder Laptop steuern und dich wie eine echte Jarvis
 - Er soll Anrufe erkennen und annehmen.
 - Er soll E-Mails entgegennehmen.
 - Er soll auch fast die ganze Kontrolle über dein Gerät haben (z. B. Ausschalten & Neustarten).
+- Er soll einen Furry mode bekommen.
