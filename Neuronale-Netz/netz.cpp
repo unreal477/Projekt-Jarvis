@@ -53,12 +53,14 @@ struct Layer {
 int main() {
     std::mt19937 rng(42);             // ---Zufallsgenerator mit festem Seed (immer gleiche Testwerte)---
 
-    Layer hidden(5, 5, rng);                        // ---Hidden Layer: 3 Eingaenge -> 4 Neuronen---
-    Layer output_layer(5, 2, rng);                  // ---Output Layer: 4 Eingaenge -> 2 Augaenge---
+    Layer hidden1(5, 10, rng);                        // ---Hidden Layer: 5 Eingaenge -> 10 Neuronen---
+    Layer hidden2(10, 5, rng);                        // ---Hidden Layer2: 10 eingaenge -> 5 ausgaenge---               
+    Layer output_layer(5, 1, rng);                  // ---Output Layer: 5 Eingaenge -> 2 Augaenge---
 
-    std::vector<double> input = {1.0, 0.0, 1.0, 0.0, 1.0};            // ---Test-Eingabe aus 1 und 0---
-    std::vector<double> h = hidden.forward(input);                      // ---Durch erste Schicht schicken---
-    std::vector<double> out = output_layer.forward(h);          // ---durch Ausgabeschicht schicken---
+    std::vector<double> input = {0.0, 1.0, 2.0, 3.0, 4.0};            // ---Test-Eingabe aus 0 bis 4---
+    std::vector<double> h1 = hidden1.forward(input);                    // ---Durch erste Schicht schicken---
+    std::vector<double> h2 = hidden2.forward(h1);                       // ---Durch 2.Schritt schicken---
+    std::vector<double> out = output_layer.forward(h2);          // ---durch Ausgabeschicht schicken---
 
     // ===|Ergebnisse zeile fuer Zeile ausgeben|===
     for (double y : out) {
