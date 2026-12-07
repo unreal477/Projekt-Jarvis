@@ -2,6 +2,8 @@
 #include <iostream>
 #include <random>
 #include <vector>
+#include <algorithm>
+#include <string>
 
 struct Layer {
     std::size_t in_size{};              // ---Speichert, wie viele Eingänge diese Schicht erwartet---
@@ -105,25 +107,42 @@ int main() {
     Layer hidden2(10, 5, rng, false);                                  // ---Hidden Layer 2 (Sigmoid)---
     Layer output_layer(5, 1, rng, true);                                // ---Output Layer (linear, damit Werte groesser als 1 moeglich sind)---
 
-    // ---Netz auf x -> x trainieren---
+    // ---Netz mit gemischten Samples und mehr Epochen trainieren---
     std::vector<double> samples = {0.0, 1.0, 2.0, 3.0, 4.0};
-    for (int epoch = 0; epoch < 400; ++epoch) {
+    for (int epoch = 0; epoch < 2000; ++epoch) {
+        std::shuffle(samples.begin(), samples.end(), rng);
         for (double x : samples) {
             std::vector<double> inp = {x, 0.0, 0.0, 0.0, 0.0};
-            train_step(hidden1, hidden2, output_layer, inp, x, 0.01);
+            train_step(hidden1, hidden2, output_layer, inp, x, 0.005);      // ---Lernrate 0.005---
         }
     }
 
     // ---Zahl vom Benutzer einlesen und ausgeben---
-    double x{};
-    std::cout << "Zahl eingeben (z.B. 2): ";
-    if (std::cin >> x) {
-        std::vector<double> input = {x, 0.0, 0.0, 0.0, 0.0};
-        std::vector<double> h1 = hidden1.forward(input);
-        std::vector<double> h2 = hidden2.forward(h1);
-        std::vector<double> out = output_layer.forward(h2);
+    std::string line;
 
-        std::cout << "Ausgabe: " << out[0] << '\n';
+    while (true) {
+        std::cout << "Zahl eingeben oder 'q' zum Beenden: ";
+        if (!(std::cin >> line)) {
+            break;
+        }
+
+        if (line == "q" || line == "Q") {
+            break;
+        }
+
+        try {
+            double x = std::stod(line);
+
+            std::vector<double> input = {x, 0.0, 0.0, 0.0, 0.0};
+            std::vector<double> h1 = hidden1.forward(input);
+            std::vector<double> h2 = hidden2.forward(h1);
+            std::vector<double> out = output_layer.forward(h2);
+
+            std::cout << "Ausgabe: " << out[0] << '\n';
+        }
+        catch (...) {
+            std::cout << "Ungueltige Eingabe, bitte Zahl oder 'q' eingeben.\n";
+        }
     }
 
     return 0;
