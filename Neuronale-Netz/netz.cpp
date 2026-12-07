@@ -9,15 +9,23 @@ struct Layer {
     std::vector<double> weights;        // ---Ein einziger flacher Vektor für alle Gewichte (out_size * in_size)---
     std::vector<double> biases;         // ---Ein Vektor mit einem Bias-Wert pro Ausgangs-Neuron---
 
-    // ===|Konstruktor: Reserviert Speicher und fuellt Gewichte & Biases mit Zufallswerten|===
-    Layer(std::size_t in_n, std::size_t out_n, std::mt19937& rng)
+    // Konstruktor mit optionalem "linear"-Flag (Standard: false = Sigmoid)
+    Layer(std::size_t in_n, std::size_t out_n, std::mt19937& rng, bool linear = false)
         : in_size(in_n),
-        out_size(out_n),
-        weights(in_n * out_n),
-        biases(out_n) {
-            std::uniform_real_distribution<double> dist(-1.0, 1.0);     // ---Gleichverteilung [-1, 1]---
-            for (double& w : weights) w = dist(rng);                  // ---Jedes Gewicht zufaellig testen---
-            for (double& b : biases) b = dist(rng);                   // ---Jedes Biase zufaellig setzen---
+          out_size(out_n),
+          weights(in_n * out_n),
+          biases(out_n),
+          linear_output(linear) {
+        std::uniform_real_distribution<double> dist(-1.0, 1.0);
+        for (double& w : weights) w = dist(rng);
+        for (double& b : biases) b = dist(rng);
+    }
+
+    bool linear_output{false};                                              // ---true = lineare Ausgabe (f(x) = x), false = Sigmoid---
+
+    // ===|Waehlt zwischen linear Ausgaben und sigmoid-Aktivierung|===
+    static double activate(double x, bool linear) {
+        return linear ? x : sigmoid(x);
     }
 
     // ===|Rechnet 2D-Position (Neuron n, Eingang i) in den 1D-Index des flachen Vektors um|===
@@ -43,28 +51,79 @@ struct Layer {
                 sum += weights[idx(n, i)] * input[i];
             }
 
-            output[n] = sigmoid(sum);                                    // ---Aktivierung auf die Gesamtsumme anwenden---
+            output[n] = activate(sum, linear_output);                                    // ---Aktivierung auf die Gesamtsumme anwenden---
         }
 
         return output;                    // ---Berechnet Schicht-Ausgabe zurueckgeben---
     }
 };
 
+//================================================================================================================
+//===Ein Trainingsschritt: Passt Gewichte und Biases leicht an, damit "input" moeglichst nahe an "target" kommt===
+//================================================================================================================
+
+void train_step(Layer& h1, Layer& h2, Layer& out_layer,
+                const std::vector<double>& input, double target, double lr = 0.01) {
+    const double eps = 1e-5;                        // ---Sehr kleine Schrittweite (0.00001) fuer numerische Ableitung---
+
+    // ===|Berechnet den quadratischen Fehler (Loss) fuer die aktuelle Vorhersage|===
+    auto loss_fn = [&]() {
+        double pred = out_layer.forward(h2.forward(h1.forward(input)))[0];       // ---Forward Pass durch alle 3 Schichten---
+        double diff = pred -target;                                                           // ---Abweichung zum Zielwert---
+        return 0.5 * diff * diff;                                                             // ---Fehlerwert (immer >= 0)---
+    };
+
+    // ===|Optimiert alle Gewichte und Biases einer Schicht per Gradientenabstieg|===
+    auto optimize_layer = [&](Layer& layer) {
+        for (double& w : layer.weights) {                               // ---Jedes Gewicht einzeln durchgehen---
+            double orig = w;                                            // ---Ursprungswert merken---
+            double base_loss = loss_fn();                               // ---Fehler vor der Aenderung merken---
+            w += eps;                                                   // ---Gewicht minimal erhoehen---
+            double grad = (loss_fn() - base_loss) / eps;                // ---Steigung (Ableitung) des Fehlers berechnen---
+            w = orig - lr * grad;                                       // ---Gewicht ein Stueck in Richtung weniger Fehler schieben---
+        }
+
+        for (double& b : layer.biases) {                                // ---Jeden Bias auf dieselbe Weise anpassen---
+            double orig = b;
+            double base_loss = loss_fn();
+            b += eps;
+            double grad = (loss_fn() - base_loss) / eps;
+            b = orig - lr * grad;
+        }
+    };
+
+    // ===|Schichten von hinten nach vorne optimieren|===
+    optimize_layer(out_layer);
+    optimize_layer(h2);
+    optimize_layer(h1);
+}
+
 int main() {
-    std::mt19937 rng(42);             // ---Zufallsgenerator mit festem Seed (immer gleiche Testwerte)---
+    std::mt19937 rng(42);                                               // ---Zufallsgenerator zuerst anlegen---
 
-    Layer hidden1(5, 10, rng);                        // ---Hidden Layer: 5 Eingaenge -> 10 Neuronen---
-    Layer hidden2(10, 5, rng);                        // ---Hidden Layer2: 10 eingaenge -> 5 ausgaenge---               
-    Layer output_layer(5, 1, rng);                  // ---Output Layer: 5 Eingaenge -> 2 Augaenge---
+    Layer hidden1(5, 10, rng, false);                                   // ---Hidden Layer 1 (Sigmoid)---
+    Layer hidden2(10, 5, rng, false);                                  // ---Hidden Layer 2 (Sigmoid)---
+    Layer output_layer(5, 1, rng, true);                                // ---Output Layer (linear, damit Werte groesser als 1 moeglich sind)---
 
-    std::vector<double> input = {0.0, 1.0, 2.0, 3.0, 4.0};            // ---Test-Eingabe aus 0 bis 4---
-    std::vector<double> h1 = hidden1.forward(input);                    // ---Durch erste Schicht schicken---
-    std::vector<double> h2 = hidden2.forward(h1);                       // ---Durch 2.Schritt schicken---
-    std::vector<double> out = output_layer.forward(h2);          // ---durch Ausgabeschicht schicken---
+    // ---Netz auf x -> x trainieren---
+    std::vector<double> samples = {0.0, 1.0, 2.0, 3.0, 4.0};
+    for (int epoch = 0; epoch < 400; ++epoch) {
+        for (double x : samples) {
+            std::vector<double> inp = {x, 0.0, 0.0, 0.0, 0.0};
+            train_step(hidden1, hidden2, output_layer, inp, x, 0.01);
+        }
+    }
 
-    // ===|Ergebnisse zeile fuer Zeile ausgeben|===
-    for (double y : out) {
-        std::cout << y << '\n';
+    // ---Zahl vom Benutzer einlesen und ausgeben---
+    double x{};
+    std::cout << "Zahl eingeben (z.B. 2): ";
+    if (std::cin >> x) {
+        std::vector<double> input = {x, 0.0, 0.0, 0.0, 0.0};
+        std::vector<double> h1 = hidden1.forward(input);
+        std::vector<double> h2 = hidden2.forward(h1);
+        std::vector<double> out = output_layer.forward(h2);
+
+        std::cout << "Ausgabe: " << out[0] << '\n';
     }
 
     return 0;
