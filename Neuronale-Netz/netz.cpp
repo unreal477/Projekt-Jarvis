@@ -11,7 +11,7 @@ struct Layer {
     std::vector<double> weights;        // ---Ein einziger flacher Vektor für alle Gewichte (out_size * in_size)---
     std::vector<double> biases;         // ---Ein Vektor mit einem Bias-Wert pro Ausgangs-Neuron---
 
-    // Konstruktor mit optionalem "linear"-Flag (Standard: false = Sigmoid)
+    // ===|Konstruktor mit optionalem "linear"-Flag (Standard: false = Sigmoid)|===
     Layer(std::size_t in_n, std::size_t out_n, std::mt19937& rng, bool linear = false)
         : in_size(in_n),
           out_size(out_n),
@@ -64,13 +64,13 @@ struct Layer {
 //===Ein Trainingsschritt: Passt Gewichte und Biases leicht an, damit "input" moeglichst nahe an "target" kommt===
 //================================================================================================================
 
-void train_step(Layer& h1, Layer& h2, Layer& out_layer,
-                const std::vector<double>& input, double target, double lr = 0.01) {
+void train_step(Layer& h1, Layer& h2, Layer& h3, Layer& out_layer,
+                const std::vector<double>& input, double target, double lr = 0.005) {
     const double eps = 1e-5;                        // ---Sehr kleine Schrittweite (0.00001) fuer numerische Ableitung---
 
     // ===|Berechnet den quadratischen Fehler (Loss) fuer die aktuelle Vorhersage|===
     auto loss_fn = [&]() {
-        double pred = out_layer.forward(h2.forward(h1.forward(input)))[0];       // ---Forward Pass durch alle 3 Schichten---
+        double pred = out_layer.forward(h3.forward(h2.forward(h1.forward(input))))[0];       // ---Forward Pass durch alle 3 Schichten---
         double diff = pred -target;                                                           // ---Abweichung zum Zielwert---
         return 0.5 * diff * diff;                                                             // ---Fehlerwert (immer >= 0)---
     };
@@ -96,6 +96,7 @@ void train_step(Layer& h1, Layer& h2, Layer& out_layer,
 
     // ===|Schichten von hinten nach vorne optimieren|===
     optimize_layer(out_layer);
+    optimize_layer(h3);
     optimize_layer(h2);
     optimize_layer(h1);
 }
@@ -103,21 +104,23 @@ void train_step(Layer& h1, Layer& h2, Layer& out_layer,
 int main() {
     std::mt19937 rng(42);                                               // ---Zufallsgenerator zuerst anlegen---
 
-    Layer hidden1(5, 10, rng, false);                                   // ---Hidden Layer 1 (Sigmoid)---
-    Layer hidden2(10, 5, rng, false);                                  // ---Hidden Layer 2 (Sigmoid)---
-    Layer output_layer(5, 1, rng, true);                                // ---Output Layer (linear, damit Werte groesser als 1 moeglich sind)---
+    Layer hidden1(10, 30, rng, false);                                   // ---Hidden Layer 1 (Sigmoid)---
+    Layer hidden2(20, 15, rng, false);                                   // ---Hidden Layer 2 (Sigmoid)---
+    Layer hidden3(15, 5, rng, false);                                    // ---Hidden Layer 3 (Sigmoid)---
+    Layer output_layer(5, 1, rng, true);                                 // ---Output Layer (linear, damit Werte groesser als 1 moeglich sind)---
 
-    // ---Netz mit gemischten Samples und mehr Epochen trainieren---
+    // ===|Netz mit gemischten Samples und mehr Epochen trainieren|===
     std::vector<double> samples = {0.0, 1.0, 2.0, 3.0, 4.0};
     for (int epoch = 0; epoch < 2000; ++epoch) {
         std::shuffle(samples.begin(), samples.end(), rng);
         for (double x : samples) {
-            std::vector<double> inp = {x, 0.0, 0.0, 0.0, 0.0};
-            train_step(hidden1, hidden2, output_layer, inp, x, 0.005);      // ---Lernrate 0.005---
+            std::vector<double> inp(10, 0.0);
+            inp[0] = x;
+            train_step(hidden1, hidden2, hidden3, output_layer, inp, x, 0.005);      // ---Lernrate 0.005---
         }
     }
 
-    // ---Zahl vom Benutzer einlesen und ausgeben---
+    // ===|Zahl vom Benutzer einlesen und ausgeben|===
     std::string line;
 
     while (true) {
@@ -133,10 +136,12 @@ int main() {
         try {
             double x = std::stod(line);
 
-            std::vector<double> input = {x, 0.0, 0.0, 0.0, 0.0};
+            std::vector<double> input(10, 0.0);
+            input[0] = x;
             std::vector<double> h1 = hidden1.forward(input);
             std::vector<double> h2 = hidden2.forward(h1);
-            std::vector<double> out = output_layer.forward(h2);
+            std::vector<double> h3 = hidden3.forward(h2);
+            std::vector<double> out = output_layer.forward(h3);
 
             std::cout << "Ausgabe: " << out[0] << '\n';
         }
