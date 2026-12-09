@@ -1,66 +1,53 @@
-#include <algorithm>
+#include "netz.hpp"
+
 #include <cmath>
-#include <fstream>
 #include <iomanip>
-#include <iostream>
-#include <random>
-#include <string>
-#include <vector>
 
-struct Layer {
-    std::size_t in_size{};                                                      // ---Speichert, wie viele Eingänge diese Schicht erwartet---
-    std::size_t out_size{};                                                     // ---Speichert, wie viele Neuronen/Ausgänge diese Schicht hat---
-    std::vector<double> weights;                                                // ---Ein einziger flacher Vektor für alle Gewichte (out_size * in_size)---
-    std::vector<double> biases;                                                 // ---Ein Vektor mit einem Bias-Wert pro Ausgangs-Neuron---
-    bool linear_output{false};                                                  // ---true = lineare Ausgabe (f(x) = x), false = Sigmoid---
+// ===|Konstruktor mit optionalem "linear"-Flag (Standard: false = Sigmoid)|===
+Layer::Layer(std::size_t in_n, std::size_t out_n, std::mt19937& rng, bool linear)
+    : in_size(in_n),
+      out_size(out_n),
+      weights(in_n * out_n),
+      biases(out_n),
+      linear_output(linear) {
+    std::uniform_real_distribution<double> dist(-1.0, 1.0);
+    for (double& w : weights) w = dist(rng);
+    for (double& b : biases) b = dist(rng);
+}
 
-    // ===|Konstruktor mit optionalem "linear"-Flag (Standard: false = Sigmoid)|===
-    Layer(std::size_t in_n, std::size_t out_n, std::mt19937& rng, bool linear = false)
-        : in_size(in_n),
-        out_size(out_n),
-        weights(in_n * out_n),
-        biases(out_n),
-        linear_output(linear) {
-            std::uniform_real_distribution<double> dist(-1.0, 1.0);
-            for (double& w : weights) w = dist(rng);
-            for (double& b: biases) b = dist(rng);
-    }
-    
-    // ===|Waehlt zwischen linearer Ausgabe und Sigmoid-Aktivierung|===
-    static double activate(double x, bool linear) {
-        return linear ? x : sigmoid(x);
-    }
+// ===|Waehlt zwischen linearer Ausgabe und Sigmoid-Aktivierung|===
+double Layer::activate(double x, bool linear) {
+    return linear ? x : sigmoid(x);
+}
 
-    // ===|Rechnet 2D-Position (Neuron n, Eingang i) in den 1D-Index des flachen Vektors um|===
-    std::size_t idx(std::size_t n, std::size_t i) const {
-        return n * in_size + i;
-    }
+// ===|Rechnet 2D-Position (Neuron n, Eingang i) in den 1D-Index des flachen Vektors um|===
+std::size_t Layer::idx(std::size_t n, std::size_t i) const {
+    return n * in_size + i;
+}
 
-    // ===|Aktivierungsfunktion: Drueckt beliebige Werte in den Bereich (0.0, 1.0)|===
-    static double sigmoid(double x) {
-        return 1.0 / (1.0 + std::exp(-x));
-    }
+// ===|Aktivierungsfunktion: Drueckt beliebige Werte in den Bereich (0.0, 1.0)|===
+double Layer::sigmoid(double x) {
+    return 1.0 / (1.0 + std::exp(-x));
+}
 
-    // ===|Forward Pass: Berechnet aus dem Eingabevektor die Ausgaben aller Neuronen|===
-    std::vector<double> forward(const std::vector<double>& input) const {
-        std::vector<double> output(out_size, 0.0);                  // ---Ergebnisvektor mit 0.0 vorbelegen---
+// ===|Forward Pass: Berechnet aus dem Eingabevektor die Ausgaben aller Neuronen|===
+std::vector<double> Layer::forward(const std::vector<double>& input) const {
+    std::vector<double> output(out_size, 0.0);                      // ---Ergebnisvektor mit 0.0 vorbelegen---
 
-        // ===|Ueber jedes Ausgangs-Neuron n laufen|===
-        for (std::size_t n = 0; n < out_size; ++n) {
-            double sum = biases[n];                                         // ---Startwert der Summe ist der Bias des Neurons---
+    // ===|Ueber jedes Ausgangs-Neuron n laufen|===
+    for (std::size_t n = 0; n < out_size; ++n) {
+        double sum = biases[n];                                     // ---Startwert der Summe ist der Bias des Neurons---
 
-            // ===|Alle Eingaenge i mit ihrem jeweiligen Gewicht multiplizieren und aufsummieren|===
-            for (std::size_t i = 0; i < in_size; ++i) {
-                sum += weights[idx(n, i)] * input [i];
-            }
-
-            output[n] = activate(sum, linear_output);             // ---Aktivierung auf die Gesamtsumme anwenden---
+        // ===|Alle Eingaenge i mit ihrem jeweiligen Gewicht multiplizieren und aufsummieren|===
+        for (std::size_t i = 0; i < in_size; ++i) {
+            sum += weights[idx(n, i)] * input[i];
         }
 
-        return output;                                                      // ---Berechnete Schicht-Ausgabe zurueckgeben---
+        output[n] = activate(sum, linear_output);                   // ---Aktivierung auf die Gesamtsumme anwenden---
     }
-};
 
+    return output;                                                  // ---Berechnete Schicht-Ausgabe zurueckgeben---
+}
 //===============================================================
 //===|Speichert weights und biases einer Schicht in die Datei|===
 //===============================================================
@@ -92,7 +79,7 @@ bool load_layer(Layer& layer, std::istream& in) {
 //===|Ein Trainingsschritt per Backpropagation: Berechnet exakte Gradienten rueckwaerts durch alle Schichten|===
 //================================================================================================================
 void train_step(Layer& h1, Layer& h2, Layer& h3, Layer& out_layer,
-                const std::vector<double>& input, double target, double lr = 0.005) {
+                const std::vector<double>& input, double target, double lr) {
     
     // ===|1. Forward Pass und Zwischenaktivierungen aller Schichten merken|===
     std::vector<double> a1 = h1.forward(input);                        // ---Ausgaben von Hidden Layer 1---
@@ -156,76 +143,4 @@ void train_step(Layer& h1, Layer& h2, Layer& h3, Layer& out_layer,
     apply_grads(h3, a2, delta3);
     apply_grads(h2, a1, delta2);
     apply_grads(h1, input, delta1);
-}
-
-int main() {
-    std::mt19937 rng (42);
-
-    Layer hidden1(10, 30, rng, false);
-    Layer hidden2(30, 15, rng, false);
-    Layer hidden3(15, 5, rng, false);
-    Layer output_layer(5, 1, rng, true);
-
-    const std::string weights_file = "model_weights.txt";
-    bool loaded = false;
-
-    std::ifstream in(weights_file);                                                       // ---Pruefen, ob bereits gespeicherte Gewichte existieren---
-    if (in.is_open()) {
-        loaded = load_layer(hidden1, in) &&
-        load_layer(hidden2, in) &&
-        load_layer(hidden3, in) &&
-        load_layer(output_layer, in);
-    }
-
-    if (!loaded) {                                                                          // ---Nur trainieren, wenn noch nichts gespeichert wurde---
-        std::vector<double> samples = {0.0, 1.0, 2.0, 3.0, 4.0};
-        for (int epoch = 0; epoch < 20000; ++epoch) {
-            std::shuffle(samples.begin(), samples.end(), rng);
-            for (double x : samples) {
-                std::vector<double> inp(10, 0.0);
-                inp[0] = x;
-                train_step(hidden1, hidden2, hidden3, output_layer, inp ,x, 0.005);
-            }
-        }
-
-        std::ofstream out(weights_file);
-        if (out.is_open()) {
-            save_layer(hidden1, out);
-            save_layer(hidden2, out);
-            save_layer(hidden3, out);
-            save_layer(output_layer, out);
-        }
-    }
-
-    // ===|Zahl von Benutzer einlesen und ausgeben|===
-    std::string line;
-
-    while (true) {
-        std::cout << "Zahl eingeben ode 'q' zum Beenden:";
-        if (!(std::cin >> line)) {
-            break;
-        }
-
-        if (line == "q" || line == "Q") {
-            break;
-        }
-
-        try {
-            double x = std::stod(line);
-
-            std::vector<double> input(10, 0.0);
-            input[0] = x;
-            std::vector<double> h1 = hidden1.forward(input);
-            std::vector<double> h2 = hidden2.forward(h1);
-            std::vector<double> h3 = hidden3.forward(h2);
-            std::vector<double> out = output_layer.forward(h3);
-
-            std::cout << "Ausgabe:" << out[0] << '\n';
-        }
-        catch (...) {
-            std::cout << "Ungueltige Eingabe, bitte Zahl oder  'q' eingeben. \n";
-        }
-    }
-
-    return 0;
 }
