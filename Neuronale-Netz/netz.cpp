@@ -4,12 +4,13 @@
 #include <iomanip>
 
 // ===|Konstruktor mit optionalem "linear"-Flag (Standard: false = Sigmoid)|===
-Layer::Layer(std::size_t in_n, std::size_t out_n, std::mt19937& rng, bool linear)
+Layer::Layer(std::size_t in_n, std::size_t out_n, std::mt19937& rng, bool linear, bool softmax)
     : in_size(in_n),
       out_size(out_n),
       weights(in_n * out_n),
       biases(out_n),
-      linear_output(linear) {
+      linear_output(linear),
+       softmax_output(softmax) {
     std::uniform_real_distribution<double> dist(-1.0, 1.0);
     for (double& w : weights) w = dist(rng);
     for (double& b : biases) b = dist(rng);
@@ -32,21 +33,31 @@ double Layer::sigmoid(double x) {
 
 // ===|Forward Pass: Berechnet aus dem Eingabevektor die Ausgaben aller Neuronen|===
 std::vector<double> Layer::forward(const std::vector<double>& input) const {
-    std::vector<double> output(out_size, 0.0);                      // ---Ergebnisvektor mit 0.0 vorbelegen---
+    std::vector<double> output(out_size, 0.0);
 
-    // ===|Ueber jedes Ausgangs-Neuron n laufen|===
+    // ---1. Lineare Kombination---
     for (std::size_t n = 0; n < out_size; ++n) {
-        double sum = biases[n];                                     // ---Startwert der Summe ist der Bias des Neurons---
-
-        // ===|Alle Eingaenge i mit ihrem jeweiligen Gewicht multiplizieren und aufsummieren|===
-        for (std::size_t i = 0; i < in_size; ++i) {
+        double sum = biases[n];
+        for (std::size_t i = 0; i < in_size; ++i) 
             sum += weights[idx(n, i)] * input[i];
-        }
-
-        output[n] = activate(sum, linear_output);                   // ---Aktivierung auf die Gesamtsumme anwenden---
+        output[n] = sum;
     }
 
-    return output;                                                  // ---Berechnete Schicht-Ausgabe zurueckgeben---
+    // ---2. Aktivierung---
+    if (softmax_output) {
+        // ---Stabilisiert Softmax---
+        double mx = output[0];
+        for (double v : output) if (v > mx) mx = v;
+        double sum_exp = 0.0;
+        for (double& v : output) {v = std::exp(v -mx); sum_exp += v; }
+        for (double& v : output) v /= sum_exp;
+    }
+    else if (!linear_output) {
+        for (double& v : output) v = sigmoid(v);
+    }
+
+    return output;
+
 }
 //===============================================================
 //===|Speichert weights und biases einer Schicht in die Datei|===
@@ -79,22 +90,28 @@ bool load_layer(Layer& layer, std::istream& in) {
 //===|Ein Trainingsschritt per Backpropagation: Berechnet exakte Gradienten rueckwaerts durch alle Schichten|===
 //================================================================================================================
 void train_step(Layer& h1, Layer& h2, Layer& h3, Layer& out_layer,
-                const std::vector<double>& input, double target, double lr) {
+            const std::vector<double>& input,
+            const std::vector<double>& target,
+            double lr) {
     
-    // ===|1. Forward Pass und Zwischenaktivierungen aller Schichten merken|===
-    std::vector<double> a1 = h1.forward(input);                        // ---Ausgaben von Hidden Layer 1---
-    std::vector<double> a2 = h2.forward(a1);                    // ---Ausgaben von Hidden Layer 2---
-    std::vector<double> a3 = h3.forward(a2);                    // ---Ausgaben von Hidden Layer 3---
-    std::vector<double> out = out_layer.forward(a3);            // ---Finale vorhersage des Output Layer---
+    // ---Forward wie gehabt---
+    auto a1 = h1.forward(input);
+    auto a2 = h2.forward(a1);
+    auto a3 = h3.forward(a2);
+    auto out = out_layer.forward(a3);
 
-    // ===|2. Fehler-Delta am Output Layer berechnen (Loss = 0.5 * (pred - target)^2)|===
+    // ---Delta Output---
     std::vector<double> delta_out(out_layer.out_size, 0.0);
     for (std::size_t n = 0; n < out_layer.out_size; ++n) {
-        double d_loss = (n == 0) ? (out[n] -target) : 0.0;                          // ---Ableitung des Loss nach der Ausgabe---
-        double deriv = out_layer.linear_output ? 1.0 : (out[n] * (1.0 - out[n]));   // ---Ableitung der Aktivierung---
-        delta_out[n] = d_loss * deriv;                                              // ---Fehler-Delta des Ausgangsneurons---
+        if (out_layer.softmax_output) {
+            delta_out[n] = out[n] - target[n];
+        }
+        else {
+            double d_loss = out[n] - target[n];
+            double deriv = out_layer.linear_output ? 1.0 : out[n] * (1.0 - out[n]);
+            delta_out[n] = d_loss * deriv;
+        }
     }
-
     // ===|3. Fehler-Delta rueckwaerts durch Hidden Layer 3 schieben|===
     std::vector<double> delta3(h3.out_size, 0.0);
     for (std::size_t j = 0; j < h3.out_size; ++j) {
